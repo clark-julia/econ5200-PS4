@@ -1,0 +1,208 @@
+Model and date: Claude Sonnet 5.5 12/2/2026
+
+Version 1 prompt:
+
+[Prep] Act as an applied economist who has been asked to referee an
+impact evaluation for a foundation board.
+
+[Request] I have three identification strategies on the same question:
+covariate adjustment, IV using distance to office, and RD on an
+eligibility cutoff. Write Python that runs a specification curve --
+every reasonable combination of covariate set, bandwidth, and sample
+restriction -- and plots the resulting estimates ordered by magnitude
+with their confidence intervals, annotated by which choices produced
+each one.
+
+[Iterate] numpy, pandas, statsmodels, matplotlib. Reuse my data frame
+and my estimator functions from src/identification.py.
+
+[Mechanism Check] Explain what a specification curve can establish and
+what it cannot -- in particular why a curve that is mostly positive is
+not evidence that the effect is positive.
+
+[Evaluate] Looking at my curve, which single analytical choice moves
+the estimate most? That is the assumption my report has to defend
+
+Reply: A specification curve is a good way to compare how sensitive your results are to different modeling decisions. I would run all three identification strategies separately, then combine their estimates into one plot.
+
+
+1. Python: specification curve
+The code below:
+
+Tests different covariate combinations.
+Tests multiple RD bandwidths.
+Tests different sample restrictions.
+Runs all three identification strategies.
+Collects estimates, standard errors, and confidence intervals.
+Sorts estimates from lowest to highest and plots them with their specification choices.
+import numpy as npimport pandas as pdimport matplotlib.pyplot as pltimport statsmodels.api as smfrom itertools import product# Import your existing estimators herefrom src.identification import (    # Replace with your actual function names    covariate_adjustment,    iv_distance,    rd_cutoff)# --------------------------------------------------# 1. SPECIFICATION CHOICES# --------------------------------------------------covariate_sets = {    "No controls": [],    "Basic controls": ["age", "education"],    "Full controls": ["age", "education", "income"],}bandwidths = [0.05, 0.10, 0.15, 0.20]# Each restriction should return a filtered DataFrame.sample_restrictions = {    "Full sample": lambda d: d.copy(),    "Complete cases": lambda d: d.dropna(),    "Restricted sample": lambda d: d[d["some_variable"] == 1]}# --------------------------------------------------# 2. ADAPTERS FOR YOUR EXISTING ESTIMATORS
+Important: The variable names, sample restrictions, and estimator arguments in the adapter section are placeholders. They need to match your actual dataset and functions. Also, use confidence intervals and standard errors appropriate to each estimator; the 1.96 approximation is a starting point, not a substitute for robust inference.
+
+2. What the specification curve can and cannot establish
+What it can tell you:
+
+Whether the estimated effect changes substantially with different modeling choices.
+Whether the results depend heavily on a particular covariate set or bandwidth.
+Whether certain sample restrictions consistently produce larger or smaller estimates.
+Whether the overall results are sensitive to reasonable changes in the analysis.
+What it cannot tell you:
+
+A curve that is mostly positive does not prove that the true treatment effect is positive. All the specifications could still share the same underlying bias.
+
+For example, if the IV estimates are positive, that does not prove the exclusion restriction holds. Similarly, changing the RD bandwidth does not prove that workers cannot manipulate their position around the cutoff.
+
+The specification curve tests sensitivity to analytical choices, not whether the identification assumptions are actually true.
+
+3. Finding which choice moves the estimate most
+This is arguably the most important part of your analysis.
+
+I would calculate how much the average estimate changes across each choice, holding the identification strategy fixed. This prevents differences between the three estimators from being mistaken for effects of a particular specification choice.
+
+# Calculate the effect of each analytical choice# separately within each identification strategy.factors = ["covariates", "bandwidth", "sample"]influence = []for method, group in results_df.groupby("method"):    for factor in factors:        # Bandwidth only applies to RD.        if factor == "bandwidth" and method != "RD":            continue        averages = group.groupby(factor)["estimate"].mean()        influence.append({            "method": method,            "choice": factor,            "largest_difference": averages.max() - averages.min()        })influence_df = pd.DataFrame(influence)print(    influence_df.sort_values(        "largest_difference",        ascending=False    ).to_string(index=False))# Identify the biggest change within each method.print("\nLargest source of variation:")
+4. How I would interpret the results as a referee
+I would pay particular attention to three things:
+
+Magnitude: Which analytical choice produces the largest change in the estimated effect?
+Consistency: Does the estimate remain similar across reasonable specifications?
+Identification: Does the choice that moves the estimate most also change an important assumption about how treatment is assigned?
+The largest numerical change is not automatically the biggest threat to validity. For example, changing the RD bandwidth may move the estimate substantially, but the more important question is whether the alternative bandwidths still identify the same local effect.
+
+My recommendation for the board: The analytical choice that moves the estimate most should receive the most attention in your report. Explain why that choice is reasonable, what assumption it relies on, and why you believe the selected specification is appropriate.
+
+One additional caution: covariate adjustment, IV, and RD may estimate different treatment effects for different populations. Their estimates should not automatically be treated as interchangeable. Compare sensitivity within each strategy before drawing conclusions across all three.
+
+Version 2 prompt:
+
+Build on my existing three identification strategies: covariate adjustment, IV using distance to the office, and fuzzy RD at the eligibility cutoff.
+
+My DataFrame is workers. The outcome is earnings; treatment is enrolled; the IV instrument is distance; the RD running variable is dist; and the cutoff is 0.
+
+My available covariates are age, education, and prior_earnings.
+
+My existing estimator functions are adjust_effect, iv_effect, and rd_effect. Inspect their actual arguments and return values in the notebook before writing code.
+
+Create a reasonable specification surface that tests alternative covariate sets, RD bandwidths, and defensible sample restrictions.
+
+Do not apply RD bandwidths to OLS or IV, since bandwidth is an RD-specific choice.
+
+Do not invent variables or arbitrary sample restrictions. If a choice is not justified by the notebook or assignment, explain that and ask me for the missing information.
+
+Report each specification's estimate, standard error, confidence interval, sample size, and analytical choices.
+
+Identify which analytical choice changes the estimate most. Compare specifications that differ in one choice while holding the others constant wherever possible.
+
+Reply:
+
+1. Define reasonable covariate specifications
+covariate_sets = { "No controls": [], "Age + education": ["age", "education"], "All controls": ["age", "education", "prior_earnings"] }
+
+results = []
+
+2. Covariate adjustment and IV
+for cov_name, covariates in covariate_sets.items():
+
+# Covariate adjustment
+adj = ident.adjust_effect(
+    workers, "earnings", "enrolled", covariates
+)
+
+results.append({
+    "method": "Covariate adjustment",
+    "covariates": cov_name,
+    "bandwidth": "N/A",
+    "sample": "Full sample",
+    **adj
+})
+
+# Instrumental variables
+iv = ident.iv_effect(
+    workers, "earnings", "enrolled",
+    "distance", covariates
+)
+
+results.append({
+    "method": "IV",
+    "covariates": cov_name,
+    "bandwidth": "N/A",
+    "sample": "Full sample",
+    **iv
+})
+3. Fuzzy RD: test alternative bandwidths
+rd_bandwidths = { "Half selected": h_workers / 2, "Selected": h_workers, "Double selected": h_workers * 2 }
+
+for bw_name, bandwidth in rd_bandwidths.items():
+
+rd = ident.rd_effect(
+    workers, "earnings", "enrolled",
+    "dist", cutoff=0, bandwidth=bandwidth
+)
+
+results.append({
+    "method": "Fuzzy RD",
+    "covariates": "N/A",
+    "bandwidth": bw_name,
+    "sample": "Full sample",
+    **rd
+})
+4. Collect results
+spec_curve = pd.DataFrame(results)
+
+Approximate 95% confidence intervals using the returned SEs
+z = stats.norm.ppf(0.975)
+
+spec_curve["ci_lower"] = ( spec_curve["estimate"] - z * spec_curve["se"] ) spec_curve["ci_upper"] = ( spec_curve["estimate"] + z * spec_curve["se"] )
+
+print(spec_curve.round(3).to_string(index=False))
+
+5. Plot estimates ordered by magnitude
+plot_data = spec_curve.sort_values("estimate").reset_index(drop=True)
+
+plt.figure(figsize=(12, 7))
+
+markers = { "Covariate adjustment": "o", "IV": "s", "Fuzzy RD": "^" }
+
+for method, group in plot_data.groupby("method"): positions = group.index
+
+plt.errorbar(
+    positions,
+    group["estimate"],
+    yerr=[
+        group["estimate"] - group["ci_lower"],
+        group["ci_upper"] - group["estimate"]
+    ],
+    fmt=markers[method],
+    capsize=3,
+    label=method
+)
+plt.axhline(0, linestyle="--", linewidth=1) plt.axhline(2, linestyle=":", linewidth=1, label="True effect (2.0)")
+
+labels = [ f"{row['method']}\n{row['covariates'] if row['method'] != 'Fuzzy RD' else row['bandwidth']}" for _, row in plot_data.iterrows() ]
+
+plt.xticks(range(len(labels)), labels, rotation=45, ha="right") plt.ylabel("Estimated treatment effect") plt.title("Specification Surface: Sensitivity of Treatment Effect Estimates") plt.legend() plt.tight_layout() plt.show()
+
+6. Compare the sensitivity to analytical choices
+print("\nEstimate ranges by method:")
+
+for method, group in spec_curve.groupby("method"): print( f"{method}: " f"{group['estimate'].min():.3f} to " f"{group['estimate'].max():.3f} " f"(range = {group['estimate'].max() - group['estimate'].min():.3f})" )
+
+How to interpret the curve What it can establish:
+
+Whether the estimates are sensitive to the covariates included in OLS and IV.
+Whether the RD estimate changes substantially when the bandwidth changes.
+Whether excluding influential observations changes the results.
+Whether the conclusions are reasonably stable across the specifications you tested. What it cannot establish:
+A curve that is mostly positive does not prove that the true causal effect is positive. The specifications are not independent experiments. They can all share the same underlying bias or identification failure.
+
+For example:
+
+OLS specifications can all remain biased by unobserved motivation, even when you change the observed controls.
+IV specifications can all be biased if distance directly affects earnings, violating the exclusion restriction.
+RD specifications can all be biased if workers manipulate their position around the eligibility cutoff. The curve tests sensitivity to analytical choices. It does not prove that the assumptions behind the identification strategies hold. Which choice moves the estimate most? I want to distinguish what your existing notebook already tells us from what the new specification curve will tell us. Existing comparison Change in estimate RD bandwidth: 2.511 to 3.686 1.175 IV: original to influential-observation-trimmed 0.303
+The RD bandwidth already appears important. However, I cannot definitively say it is the largest choice across the entire specification curve until the new code runs. The covariate combinations have not yet been compared, and the sample restriction may also matter.
+
+The final section of the code calculates the largest change while holding the other analytical choices constant. That is the number I would use to answer the question. What assumption should your report defend? This depends on which choice wins:
+
+If bandwidth wins: Defend why your selected RD bandwidth is appropriate and explain why the local comparison around the cutoff is credible.
+If covariates win: Explain why your selected controls adequately address observable differences, while acknowledging the possibility of unobserved motivation.
+If the sample restriction wins: Explain why excluding influential observations is justified and whether the exclusion changes the population being studied. I would not automatically defend the choice with the largest numerical movement as the most important causal assumption. The size of the movement tells you where the estimate is sensitive; the underlying identification assumption tells you whether the estimate is credible.
+Truth and headline numbers
